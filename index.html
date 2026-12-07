@@ -33,8 +33,8 @@ body.near #snowfall{opacity:.40}
 @media print{#snowfall{display:none!important}}
 
 /* Version 3: consistent gallery colours and responsive card alignment */
-.particle{animation-name:spark;animation-duration:2s;animation-timing-function:ease;animation-iteration-count:infinite;animation-fill-mode:both;-webkit-animation-duration:2s;-webkit-animation-timing-function:ease;will-change:transform,opacity}
-@media(prefers-reduced-motion:reduce){.particle{animation:none!important;opacity:.85;transform:none!important}}
+.particle{animation:none!important;-webkit-animation:none!important;will-change:transform,opacity}
+@media(prefers-reduced-motion:reduce){.particle{will-change:auto}}
 .mtg-list{align-items:stretch}
 .mtg-card{display:flex;flex-direction:column;min-width:0}
 .mtg-card>strong{line-height:1.28;margin:0;overflow-wrap:anywhere}
@@ -173,7 +173,34 @@ const kinds=['ban','warning','must','inspiration'];
 function icon(k){const im=document.createElement('img');im.className='pixel-sign';im.src=mcAssets[k];im.alt='';return im}
 function showToast(t){$('toast').textContent=t;$('toast').classList.add('show');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.remove('show'),2100)}
 function layoutScene(){const ww=innerWidth,hh=innerHeight;const f=Math.max(ww/2048,hh/1095);const w=2048*f,h=1095*f;const stage=$('scene-stage');stage.style.width=w+'px';stage.style.height=h+'px';stage.style.left=(ww-w)/2+'px';stage.style.top=(hh-h)/2+'px';const x=0.51,y=0.532;const bx=ww/2+(x-.5)*w*1.025,by=hh/2+(y-.5)*h*1.025;$('open-book').style.left=bx+'px';$('open-book').style.top=by+'px';$('open-alt').style.display=bx<55||bx>ww-55||by<45||by>hh-100?'block':'none';}
-for(let i=0;i<12;i++){const im=document.createElement('img');im.src=mcAssets.glint;im.className='particle';im.style.left=(51+Math.sin(i*2.39)*2.1)+'%';im.style.top=(53.2+Math.cos(i*2.39)*3.2)+'%';im.style.animationDelay=(-i*2/12)+'s';$('particles').append(im)}layoutScene();addEventListener('resize',layoutScene);
+// Timestamp-driven glints: independent of refresh rate and CSS animation timing.
+const glints=[];
+for(let i=0;i<12;i++){
+ const im=document.createElement('img');im.src=mcAssets.glint;im.className='particle';im.alt='';
+ im.style.left=(51+Math.sin(i*2.39)*2.1)+'%';im.style.top=(53.2+Math.cos(i*2.39)*3.2)+'%';
+ $('particles').append(im);glints.push(im);
+}
+const glintMotion=matchMedia('(prefers-reduced-motion: reduce)');
+let glintFrame=0;
+function drawGlints(now){
+ glintFrame=0;
+ if(document.hidden||document.body.classList.contains('near'))return;
+ const reduced=glintMotion.matches;
+ glints.forEach((im,i)=>{
+  const t=((now/2000+i/glints.length)%1+1)%1;
+  const eased=t*t*(3-2*t);
+  const opacity=t<.2?t/.2:t<.65?1-(t-.2)/.45*.15:.85*(1-(t-.65)/.35);
+  im.style.opacity=reduced?(i%3===0?'.85':'0'):opacity.toFixed(3);
+  im.style.transform=reduced?'none':`translateY(${(12-36*eased).toFixed(2)}px) scale(${(.5+.6*eased).toFixed(3)})`;
+ });
+ if(!reduced)glintFrame=requestAnimationFrame(drawGlints);
+}
+function resumeGlints(){if(glintFrame)cancelAnimationFrame(glintFrame);glintFrame=0;if(!document.hidden&&!document.body.classList.contains('near'))drawGlints(performance.now())}
+if(glintMotion.addEventListener)glintMotion.addEventListener('change',resumeGlints);else if(glintMotion.addListener)glintMotion.addListener(resumeGlints);
+document.addEventListener('visibilitychange',resumeGlints);
+// Stop updates while the book is open, resume as soon as the landscape returns.
+new MutationObserver(resumeGlints).observe(document.body,{attributes:true,attributeFilter:['class']});
+resumeGlints();layoutScene();addEventListener('resize',layoutScene);
 const pause=ms=>new Promise(r=>setTimeout(r,matchMedia('(prefers-reduced-motion: reduce)').matches?15:ms));
 async function openBook(){if(busy||opened)return;busy=true;document.body.classList.add('travel');await pause(1120);document.body.classList.add('black');await pause(230);document.body.classList.add('near');$('start').hidden=true;$('book-ui').hidden=false;opened=true;renderPage(page);document.body.classList.remove('black');busy=false;$('page-content').focus({preventScroll:true})}
 async function closeBook(){if(busy||!opened)return;busy=true;document.body.classList.add('black');await pause(240);$('book-ui').hidden=true;document.body.classList.remove('near');$('start').hidden=false;await pause(50);document.body.classList.remove('black','travel');await pause(650);opened=false;busy=false;$('open-book').focus({preventScroll:true})}
@@ -193,7 +220,7 @@ function bagText(){return 'Meine Geschenkideen – Roman 2026\n\n'+Object.entrie
 function renderBag(){const root=$('bag-list');root.replaceChildren();const a=$('bag-actions');a.replaceChildren();if(!Object.keys(bag).length){root.append(paragraph('Dein Geschenkesack ist noch leer.'));return}for(const [label,x] of Object.entries(bag)){const row=document.createElement('div');row.className='bag-row';const text=document.createElement('div');const name=document.createElement('strong');name.textContent=label;const detail=document.createElement('small');detail.textContent=x.detail;text.append(name,detail);const controls=document.createElement('div');controls.className='bag-controls';for(const [t,change] of [['−',-1],['+',1]]){const b=document.createElement('button');b.type='button';b.textContent=t;b.setAttribute('aria-label',(change<0?'Weniger ':'Mehr ')+label);b.onclick=()=>{x.qty+=change;if(x.qty<=0)delete bag[label];saveBag()};controls.append(b);if(change<0){const count=document.createElement('span');count.textContent=x.qty;controls.append(count)}}row.append(text,controls);root.append(row)}a.append(copyButton('Liste kopieren',bagText()));const print=document.createElement('button');print.className='action';print.textContent='Liste drucken';print.onclick=()=>{const pr=$('print-list');pr.replaceChildren();const h=document.createElement('h1');h.textContent='Meine Geschenkideen – Roman 2026';const ul=document.createElement('ul');for(const [label,x] of Object.entries(bag)){const li=document.createElement('li');li.textContent=`${x.qty} × ${label}${x.detail?'\n'+x.detail:''}`;ul.append(li)}pr.append(h,ul);window.print()};const dl=document.createElement('button');dl.className='action';dl.textContent='Liste speichern';dl.onclick=()=>{const u=URL.createObjectURL(new Blob([bagText()],{type:'text/plain;charset=utf-8'}));const a=document.createElement('a');a.href=u;a.download='Geschenkideen-Roman-2026.txt';a.click();setTimeout(()=>URL.revokeObjectURL(u),1000)};a.append(print,dl)}$('bundle-toggle').onclick=()=>{renderBag();$('bundle-dialog').showModal()};$('bundle-close').onclick=()=>$('bundle-dialog').close();$('bundle-dialog').addEventListener('click',e=>{if(e.target===$('bundle-dialog'))$('bundle-dialog').close()});saveBag();renderPage(0);
 
 const snow=document.getElementById('snowfall');
-for(let i=0;i<42;i++){
+for(let i=0;i<70;i++){
  const flake=document.createElement('span');flake.className='snowflake'+(i%4===0?' cross':'');
  const duration=9+(i*17%90)/10;
  flake.style.setProperty('--x',(-12+(i*37%122))+'%');
